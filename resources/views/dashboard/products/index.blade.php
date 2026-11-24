@@ -1,4 +1,8 @@
+<?php
+use App\Enums\ImageType;
+?>
 @extends('dashboard.layouts.master')
+@inject('imageService', 'App\Services\ImageService')
 @section('content')
     <div class="flex justify-between items-center">
         <h1 class="text-2xl font-bold text-gray-800">Записи</h1>
@@ -23,7 +27,7 @@
                     <td class="px-4 py-3 whitespace-nowrap">{{ $product->name }}</td>
                     <td class="px-4 py-3 whitespace-nowrap">
                         @if($product->image)
-                        <img class="my-1" src="{{ route('image.crop', ['path' => 'product/source/' . $product->image, 'w' => 200, 'h' => 200]) }}" alt="{{ $product->name }}">
+                        <img class="my-1" src="{{ $imageService->url(ImageType::Product, $product->image) }}" alt="{{ $product->name }}">
                         @endif
                     </td>
                     <td class="px-4 py-3 whitespace-nowrap">{{ $product->price }}</td>

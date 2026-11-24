@@ -23,8 +23,10 @@ Route::name('dashboard.')->group(function () {
     Route::resource('pickup-points', PickupPointController::class)->only(['index', 'store', 'update']);
     Route::get('orders', [OrderController::class, 'index'])->name('orders.index');
     Route::get('orders/{order}', [OrderController::class, 'show'])->name('orders.show');
+    Route::put('orders/{order}/status', [OrderController::class, 'status'])->name('orders.status');
     Route::put('orders/{order}/delivery', [OrderController::class, 'delivery'])->name('orders.delivery');
-    Route::post('orders/{order}/paid', [OrderController::class, 'markPaid'])->name('orders.paid');
+    Route::put('orders/{order}/payment-method', [OrderController::class, 'paymentMethod'])->name('orders.payment-method');
+    Route::put('orders/{order}/payment/status', [OrderController::class, 'paymentStatus'])->name('orders.payment.status');
     Route::post('orders/{order}/cancel', [OrderController::class, 'cancel'])->name('orders.cancel');
     Route::post('orders/{order}/returned', [OrderController::class, 'returned'])->name('orders.returned');
 });

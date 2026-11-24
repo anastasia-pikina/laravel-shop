@@ -5,7 +5,6 @@ use App\Enums\DeliveryStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
-use App\Enums\RefundStatus;
 use App\Enums\ReservationStatus;
 use App\Models\InventoryBalance;
 use App\Models\Order;
@@ -35,6 +34,14 @@ function commerceProduct(int $stock = 3): Product
     return $product;
 }
 
+function commerceAdmin(): User
+{
+    $admin = User::factory()->create();
+    $admin->forceFill(['is_admin' => true])->save();
+
+    return $admin;
+}
+
 function courierOrderData(Product $product, int $quantity = 2, string $paymentMethod = 'on_delivery'): array
 {
     return [
@@ -62,7 +69,7 @@ it('creates a guest order from server prices and reserves stock', function () {
     expect($order->user_id)->toBeNull()
         ->and($order->status)->toBe(OrderStatus::Confirmed)
         ->and($order->payment_method)->toBe(PaymentMethod::OnDelivery)
-        ->and($order->payments->first()->method)->toBe(PaymentMethod::OnDelivery)
+        ->and($order->payment->status)->toBe(PaymentStatus::Pending)
         ->and($order->items->first()->reservation->status)->toBe(ReservationStatus::Active)
         ->and($order->items->first()->unit_price)->toBe('125.50')
         ->and($order->items->first()->quantity)->toBe(2)
@@ -99,7 +106,7 @@ it('stores status IDs with foreign keys and keeps enum values for application lo
     foreach ([
         'orders' => ['order_statuses', $order->id],
         'order_deliveries' => ['delivery_statuses', $order->delivery->id],
-        'payments' => ['payment_statuses', $order->payments->first()->id],
+        'payments' => ['payment_statuses', $order->payment->id],
         'stock_reservations' => ['reservation_statuses', $order->items->first()->reservation->id],
     ] as $table => [$catalog, $id]) {
         expect(Schema::hasColumn($table, 'status_id'))->toBeTrue()
@@ -107,9 +114,7 @@ it('stores status IDs with foreign keys and keeps enum values for application lo
         $statusId = DB::table($table)->where('id', $id)->value('status_id');
         expect(DB::table($catalog)->where('id', $statusId)->exists())->toBeTrue();
     }
-    expect(Schema::hasColumn('payment_refunds', 'status_id'))->toBeTrue()
-        ->and(Schema::hasColumn('payment_refunds', 'status'))->toBeFalse()
-        ->and($order->fresh()->status)->toBe(OrderStatus::Confirmed);
+    expect($order->fresh()->status)->toBe(OrderStatus::Confirmed);
 
     expect(fn () => DB::table('orders')->where('id', $order->id)->update(['status_id' => 999999]))
         ->toThrow(QueryException::class);
@@ -120,11 +125,9 @@ it('stores status IDs with foreign keys and keeps enum values for application lo
         ->toThrow(QueryException::class);
     expect(Schema::hasColumn('orders', 'payment_method_id'))->toBeTrue()
         ->and(Schema::hasColumn('orders', 'payment_method'))->toBeFalse()
-        ->and(Schema::hasColumn('payments', 'method_id'))->toBeTrue()
-        ->and(Schema::hasColumn('payments', 'method'))->toBeFalse()
-        ->and(DB::table('payment_methods')->where('id', $order->payment_method_id)->value('code'))->toBe('on_delivery')
-        ->and(DB::table('payment_methods')->where('id', $order->payments->first()->method_id)->value('code'))->toBe('on_delivery');
-    expect(fn () => DB::table('payments')->where('id', $order->payments->first()->id)->update(['method_id' => 999999]))
+        ->and(Schema::hasColumn('payments', 'method_id'))->toBeFalse()
+        ->and(DB::table('payment_methods')->where('id', $order->payment_method_id)->value('code'))->toBe('on_delivery');
+    expect(fn () => DB::table('payments')->where('id', $order->payment->id)->update(['status_id' => 999999]))
         ->toThrow(QueryException::class);
 });
 
@@ -174,42 +177,31 @@ it('supports pickup for an authenticated buyer and preserves the point address',
     expect(InventoryBalance::find($product->id)->on_hand)->toBe(2);
 });
 
-it('releases an expired online reservation and ignores a repeated webhook', function () {
-    config()->set('commerce.online_enabled', true);
-    $product = commerceProduct(1);
-    $payload = courierOrderData($product, 1, 'online');
-    $this->postJson('/shop/orders', $payload, ['Idempotency-Key' => (string) Str::uuid()])->assertCreated();
-    $order = Order::firstOrFail();
-    $payment = $order->payments()->firstOrFail();
-    expect($order->payment_method)->toBe(PaymentMethod::Online)
-        ->and($payment->method)->toBe(PaymentMethod::Online);
-    $order->update(['expires_at' => now()->subMinute()]);
-
-    expect(app(OrderService::class)->expireUnpaid())->toBe(1);
-    expect($order->fresh()->status)->toBe(OrderStatus::Cancelled)
-        ->and($order->items->first()->reservation->fresh()->status)->toBe(ReservationStatus::Released)
-        ->and(InventoryBalance::find($product->id)->reserved)->toBe(0);
-
-    app(OrderService::class)->recordOnlinePayment($payment, 'provider', 'payment-1', 'event-1', 'paid', true, $payment->amount, 'RUB');
-    app(OrderService::class)->recordOnlinePayment($payment, 'provider', 'payment-1', 'event-1', 'paid', true, $payment->amount, 'RUB');
-    expect($order->fresh()->status)->toBe(OrderStatus::Cancelled)
-        ->and($payment->fresh()->refunds()->count())->toBe(1)
-        ->and($payment->refunds()->firstOrFail()->status)->toBe(RefundStatus::Pending);
+it('rejects online checkout while manual payments are in use', function () {
+    $product = commerceProduct();
+    $this->postJson('/shop/orders', courierOrderData($product, 1, 'online'), [
+        'Idempotency-Key' => (string) Str::uuid(),
+    ])->assertUnprocessable();
+    expect(Order::count())->toBe(0);
 });
 
-it('completes a courier order only after delivery and payment', function () {
+it('completes a delivered order when the admin confirms payment', function () {
     $product = commerceProduct();
     $order = app(OrderService::class)->place(courierOrderData($product, 1));
     $service = app(OrderService::class);
     $service->updateDelivery($order, DeliveryStatus::Preparing);
     $service->updateDelivery($order, DeliveryStatus::InTransit);
-    expect(InventoryBalance::find($product->id)->on_hand)->toBe(2);
-    expect($order->items->first()->reservation->fresh()->status)->toBe(ReservationStatus::Consumed);
     $service->updateDelivery($order, DeliveryStatus::Delivered);
-    expect($order->fresh()->status)->toBe(OrderStatus::Processing);
-    $service->markPaymentAtDelivery($order);
+    expect($order->fresh()->status)->toBe(OrderStatus::Processing)
+        ->and($order->payment->fresh()->status)->toBe(PaymentStatus::Pending);
+
+    $admin = commerceAdmin();
+    $this->actingAs($admin)->put(route('dashboard.orders.payment.status', $order), [
+        'status' => PaymentStatus::Succeeded->value,
+    ])->assertRedirect();
     expect($order->fresh()->status)->toBe(OrderStatus::Completed)
-        ->and($order->payments()->firstOrFail()->status)->toBe(PaymentStatus::Succeeded);
+        ->and($order->payment->fresh()->status)->toBe(PaymentStatus::Succeeded)
+        ->and($order->paymentChanges()->count())->toBe(1);
 });
 
 it('does not duplicate an order when checkout is retried with the same key', function () {
@@ -254,14 +246,15 @@ it('requires an admin account for dashboard orders', function () {
         ->assertSee('Курьерская доставка')
         ->assertSee('Оплата при получении')
         ->assertSee('value="preparing"', false)
-        ->assertDontSee('value="in_transit"', false);
+        ->assertSee('value="in_transit"', false)
+        ->assertSee('value="ready_for_pickup"', false);
     $this->actingAs($customer)->put('/dashboard/orders/'.$order->id.'/delivery', ['status' => 'preparing'])
         ->assertRedirect();
     $this->actingAs($customer)->get('/dashboard/orders/'.$order->id)
         ->assertOk()
         ->assertSee('value="in_transit"', false)
         ->assertSee('Готовится')
-        ->assertDontSee('value="ready_for_pickup"', false);
+        ->assertSee('value="ready_for_pickup"', false);
     DB::table('delivery_statuses')->where('code', 'in_transit')->update(['name' => 'Передан курьеру']);
     $this->actingAs($customer)->get('/dashboard/orders/'.$order->id)
         ->assertOk()
@@ -270,17 +263,235 @@ it('requires an admin account for dashboard orders', function () {
     $this->actingAs($customer)->get('/dashboard/products/'.$product->id.'/edit')->assertOk();
 });
 
-it('rejects an online callback with a mismatched amount', function () {
-    config()->set('commerce.online_enabled', true);
-    $product = commerceProduct(1);
-    $order = app(OrderService::class)->place(courierOrderData($product, 1, 'online'));
-    $payment = $order->payments()->firstOrFail();
+it('lets an admin use every order status and restores stock on a reverse transition', function () {
+    $admin = User::factory()->create();
+    $admin->forceFill(['is_admin' => true])->save();
+    $product = commerceProduct();
+    $order = app(OrderService::class)->place(courierOrderData($product, 1));
+    $statusUrl = route('dashboard.orders.status', $order);
 
-    expect(fn () => app(OrderService::class)->recordOnlinePayment(
-        $payment, 'provider', 'payment-2', 'event-2', 'paid', true, '1.00', 'RUB'
-    ))->toThrow(ValidationException::class);
-    expect($order->fresh()->status)->toBe(OrderStatus::AwaitingPayment)
-        ->and($payment->fresh()->status)->toBe(PaymentStatus::Pending);
+    $this->actingAs($admin)->get(route('dashboard.orders.show', $order))
+        ->assertOk()
+        ->assertSee('value="processing"', false)
+        ->assertSee('value="completed"', false)
+        ->assertSee('value="cancelled"', false)
+        ->assertSee('В обработке');
+    $this->put($statusUrl, ['status' => OrderStatus::Completed->value])->assertRedirect();
+    expect($order->fresh()->status)->toBe(OrderStatus::Completed)
+        ->and($order->delivery->fresh()->status)->toBe(DeliveryStatus::Delivered)
+        ->and($order->payment->fresh()->status)->toBe(PaymentStatus::Pending)
+        ->and(InventoryBalance::find($product->id)->on_hand)->toBe(2);
+
+    $this->put($statusUrl, ['status' => OrderStatus::Processing->value])->assertRedirect();
+    expect($order->fresh()->status)->toBe(OrderStatus::Processing)
+        ->and($order->delivery->fresh()->status)->toBe(DeliveryStatus::Preparing)
+        ->and($order->items->first()->reservation->fresh()->status)->toBe(ReservationStatus::Active)
+        ->and(InventoryBalance::find($product->id)->on_hand)->toBe(3)
+        ->and(InventoryBalance::find($product->id)->reserved)->toBe(1);
+
+    $this->put($statusUrl, ['status' => OrderStatus::Completed->value])->assertRedirect();
+    expect($order->fresh()->status)->toBe(OrderStatus::Completed)
+        ->and(InventoryBalance::find($product->id)->on_hand)->toBe(2);
+});
+
+it('cancels a handed-over order without creating a refund and can reopen it', function () {
+    $admin = commerceAdmin();
+    $product = commerceProduct(1);
+    $order = app(OrderService::class)->place(courierOrderData($product, 1));
+    $statusUrl = route('dashboard.orders.status', $order);
+    $this->actingAs($admin)->put($statusUrl, ['status' => OrderStatus::Completed->value])->assertRedirect();
+    $this->put(route('dashboard.orders.payment.status', $order), [
+        'status' => PaymentStatus::Succeeded->value,
+    ])->assertRedirect();
+    $this->put($statusUrl, ['status' => OrderStatus::Cancelled->value])->assertRedirect();
+    expect($order->fresh()->status)->toBe(OrderStatus::Cancelled)
+        ->and($order->delivery->fresh()->status)->toBe(DeliveryStatus::Returned)
+        ->and($order->payment->fresh()->status)->toBe(PaymentStatus::Succeeded)
+        ->and($order->items->first()->reservation->fresh()->status)->toBe(ReservationStatus::Released)
+        ->and(InventoryBalance::find($product->id)->on_hand)->toBe(1)
+        ->and(DB::table('payment_refunds')->count())->toBe(0);
+
+    $this->put($statusUrl, ['status' => OrderStatus::Confirmed->value])->assertRedirect();
+    expect($order->fresh()->status)->toBe(OrderStatus::Confirmed)
+        ->and($order->items->first()->reservation->fresh()->status)->toBe(ReservationStatus::Active);
+});
+
+it('requires admin access and a valid target for manual order status updates', function () {
+    $customer = User::factory()->create();
+    $order = app(OrderService::class)->place(courierOrderData(commerceProduct(), 1));
+    $statusUrl = route('dashboard.orders.status', $order);
+
+    $this->actingAs($customer)->put($statusUrl, ['status' => OrderStatus::Processing->value])
+        ->assertForbidden();
+    $customer->forceFill(['is_admin' => true])->save();
+    $this->actingAs($customer)->put($statusUrl, ['status' => 'unknown'])
+        ->assertSessionHasErrors('status');
+    expect($order->fresh()->status)->toBe(OrderStatus::Confirmed);
+});
+
+it('switches delivery methods, requires destination data, and recalculates the total', function () {
+    config()->set('commerce.pickup_delivery_amount', '25.00');
+    config()->set('commerce.courier_delivery_amount', '99.00');
+    $admin = commerceAdmin();
+    $product = commerceProduct(1);
+    $order = app(OrderService::class)->place(courierOrderData($product, 1));
+    $point = PickupPoint::create([
+        'code' => 'admin-point', 'name' => 'Пункт', 'address' => 'Москва, 1', 'is_active' => true,
+    ]);
+
+    $this->actingAs($admin)->put(route('dashboard.orders.delivery', $order), [
+        'status' => DeliveryStatus::ReadyForPickup->value,
+    ])->assertSessionHasErrors('pickup_point_id');
+    expect($order->delivery->fresh()->method)->toBe(DeliveryMethod::Courier);
+
+    $this->put(route('dashboard.orders.delivery', $order), [
+        'status' => DeliveryStatus::ReadyForPickup->value,
+        'pickup_point_id' => $point->id,
+    ])->assertRedirect();
+    expect($order->delivery->fresh()->method)->toBe(DeliveryMethod::Pickup)
+        ->and($order->delivery->fresh()->status)->toBe(DeliveryStatus::ReadyForPickup)
+        ->and($order->delivery->fresh()->address_snapshot)->toBe('Москва, 1')
+        ->and($order->fresh()->total)->toBe('150.50')
+        ->and(InventoryBalance::find($product->id)->reserved)->toBe(1);
+
+    $this->put(route('dashboard.orders.delivery', $order), [
+        'status' => DeliveryStatus::InTransit->value,
+        'city' => 'Москва', 'street' => 'Лесная', 'house' => '10',
+    ])->assertRedirect();
+    expect($order->delivery->fresh()->method)->toBe(DeliveryMethod::Courier)
+        ->and($order->delivery->fresh()->status)->toBe(DeliveryStatus::InTransit)
+        ->and($order->fresh()->total)->toBe('224.50')
+        ->and(InventoryBalance::find($product->id)->on_hand)->toBe(0);
+});
+
+it('changes the payment method without creating another payment', function () {
+    $admin = commerceAdmin();
+    $order = app(OrderService::class)->place(courierOrderData(commerceProduct(), 1));
+    $paymentId = $order->payment->id;
+
+    $this->actingAs($admin)->put(route('dashboard.orders.payment-method', $order), [
+        'method' => PaymentMethod::Online->value,
+    ])->assertRedirect();
+    expect($order->fresh()->payment_method)->toBe(PaymentMethod::Online)
+        ->and($order->fresh()->status)->toBe(OrderStatus::Confirmed)
+        ->and($order->payment->fresh()->id)->toBe($paymentId)
+        ->and($order->payment->fresh()->status)->toBe(PaymentStatus::Pending)
+        ->and(DB::table('payments')->where('order_id', $order->id)->count())->toBe(1)
+        ->and($order->paymentChanges()->count())->toBe(1);
+});
+
+it('shows archived payment attempts and pending refunds in the dashboard', function () {
+    $admin = commerceAdmin();
+    $order = app(OrderService::class)->place(courierOrderData(commerceProduct(), 1));
+    $order->paymentChanges()->create([
+        'legacy_payment_id' => 123,
+        'has_pending_refund' => true,
+        'description' => 'Ранее: платёж #123; возврат #5 · Ожидает',
+        'created_at' => now(),
+    ]);
+
+    $this->actingAs($admin)->get(route('dashboard.orders.show', $order))
+        ->assertOk()
+        ->assertSee('История оплаты (1)')
+        ->assertSee('Ожидают возврата: 1')
+        ->assertSee('Ранее: платёж #123');
+});
+
+it('edits the current payment and shows a price difference after payment', function () {
+    $admin = commerceAdmin();
+    $order = app(OrderService::class)->place(courierOrderData(commerceProduct(), 1));
+    $payment = $order->payment;
+    $this->actingAs($admin)->put(route('dashboard.orders.payment.status', $order), [
+        'status' => PaymentStatus::Succeeded->value,
+    ])->assertRedirect();
+
+    $this->put(route('dashboard.orders.delivery', $order), [
+        'status' => DeliveryStatus::Preparing->value,
+        'delivery_amount' => '99.00',
+    ])->assertRedirect();
+    expect($order->fresh()->total)->toBe('224.50')
+        ->and($payment->fresh()->amount)->toBe('125.50');
+    $this->get(route('dashboard.orders.show', $order))->assertSee('Недоплата: 99.00 ₽');
+
+    $this->put(route('dashboard.orders.payment.status', $order), [
+        'status' => PaymentStatus::Failed->value,
+    ])->assertRedirect();
+    expect($payment->fresh()->status)->toBe(PaymentStatus::Failed)
+        ->and($payment->fresh()->paid_at)->toBeNull()
+        ->and($payment->fresh()->amount)->toBe('224.50')
+        ->and(DB::table('payments')->where('order_id', $order->id)->count())->toBe(1);
+});
+
+it('rolls back a reopening when another order uses the available stock', function () {
+    $admin = commerceAdmin();
+    $product = commerceProduct(1);
+    $first = app(OrderService::class)->place(courierOrderData($product, 1));
+    $this->actingAs($admin)->put(route('dashboard.orders.status', $first), [
+        'status' => OrderStatus::Cancelled->value,
+    ])->assertRedirect();
+    $second = app(OrderService::class)->place(courierOrderData($product, 1));
+
+    $this->put(route('dashboard.orders.status', $first), [
+        'status' => OrderStatus::Confirmed->value,
+    ])->assertSessionHasErrors('stock');
+    expect($first->fresh()->status)->toBe(OrderStatus::Cancelled)
+        ->and($first->items->first()->reservation->fresh()->status)->toBe(ReservationStatus::Released)
+        ->and($second->items->first()->reservation->fresh()->status)->toBe(ReservationStatus::Active)
+        ->and(InventoryBalance::find($product->id)->reserved)->toBe(1);
+});
+
+it('accepts a manual delivery price when the new tariff is not configured', function () {
+    $admin = commerceAdmin();
+    $point = PickupPoint::create([
+        'code' => 'manual-price-point', 'name' => 'Пункт', 'address' => 'Москва, 2', 'is_active' => true,
+    ]);
+    $payload = courierOrderData(commerceProduct(), 1);
+    $payload['delivery'] = [
+        'method' => DeliveryMethod::Pickup->value,
+        'recipient_name' => 'Иван Иванов', 'recipient_phone' => '+79990000000',
+        'pickup_point_id' => $point->id,
+    ];
+    $order = app(OrderService::class)->place($payload);
+    config()->set('commerce.courier_delivery_amount', null);
+
+    $this->actingAs($admin)->put(route('dashboard.orders.delivery', $order), [
+        'method' => DeliveryMethod::Courier->value,
+        'status' => DeliveryStatus::Pending->value,
+        'city' => 'Москва', 'street' => 'Лесная', 'house' => '10',
+    ])->assertSessionHasErrors('delivery_amount');
+    $this->put(route('dashboard.orders.delivery', $order), [
+        'method' => DeliveryMethod::Courier->value,
+        'status' => DeliveryStatus::Pending->value,
+        'city' => 'Москва', 'street' => 'Лесная', 'house' => '10',
+        'delivery_amount' => '45.00',
+    ])->assertRedirect();
+    expect($order->delivery->fresh()->method)->toBe(DeliveryMethod::Courier)
+        ->and($order->fresh()->delivery_amount)->toBe('45.00')
+        ->and($order->fresh()->total)->toBe('170.50');
+});
+
+it('keeps payment status when the admin changes method after delivery', function () {
+    $admin = commerceAdmin();
+    $order = app(OrderService::class)->place(courierOrderData(commerceProduct(), 1));
+    $this->actingAs($admin)->put(route('dashboard.orders.status', $order), [
+        'status' => OrderStatus::Completed->value,
+    ])->assertRedirect();
+    $this->put(route('dashboard.orders.payment-method', $order), [
+        'method' => PaymentMethod::Online->value,
+    ])->assertRedirect();
+    expect($order->fresh()->status)->toBe(OrderStatus::Completed)
+        ->and($order->delivery->fresh()->status)->toBe(DeliveryStatus::Delivered)
+        ->and($order->payment->fresh()->status)->toBe(PaymentStatus::Pending)
+        ->and(DB::table('payments')->where('order_id', $order->id)->count())->toBe(1);
+});
+
+it('rejects payment status changes from a non-admin', function () {
+    $customer = User::factory()->create();
+    $order = app(OrderService::class)->place(courierOrderData(commerceProduct(), 1));
+    $this->actingAs($customer)->put(route('dashboard.orders.payment.status', $order), [
+        'status' => PaymentStatus::Succeeded->value,
+    ])->assertForbidden();
+    expect($order->payment->fresh()->status)->toBe(PaymentStatus::Pending);
 });
 
 it('does not allow courier checkout before a delivery price is configured', function () {

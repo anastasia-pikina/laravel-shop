@@ -1,4 +1,8 @@
+<?php
+use App\Enums\ImageType;
+?>
 @extends('dashboard.layouts.master')
+@inject('imageService', 'App\Services\ImageService')
 @section('content')
     <h1 class="text-2xl font-bold text-gray-800">Редактировать запись</h1>
     <form action="{{ route('dashboard.products.update', $product) }}" method="POST" enctype="multipart/form-data" class="max-w-lg mt-6 space-y-4">
@@ -18,7 +22,7 @@
             <p class="text-red-600 text-sm mt-1">{{ $message }}</p>
             @enderror
             @isset($product->image)
-                <img class="my-2 max-h-40" src="{{ route('image.crop', ['path' => 'product/source/' . $product->image, 'w' => 500, 'h' => 500]) }}" alt="{{ $product->name }}">
+                <img class="my-2 max-h-40" src="{{ $imageService->url(ImageType::Product, $product->image, 500, 500) }}" alt="{{ $product->name }}">
                 <div>
                     <label class="inline-flex items-center">
                         <input class="rounded border-gray-300 text-indigo-600 shadow-sm focus:ring-indigo-500" name="remove_image" type="checkbox" value="1" id="remove_image">

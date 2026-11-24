@@ -7,11 +7,11 @@ use App\Enums\PaymentMethod;
 use App\Models\Concerns\HasCatalogStatus;
 use App\Support\EnumCatalog;
 use Illuminate\Database\Eloquent\Model;
-use LogicException;
-use ValueError;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use LogicException;
+use ValueError;
 
 /**
  * An order and its catalog-backed attributes.
@@ -88,7 +88,11 @@ class Order extends Model
      */
     public function delivery(): HasOne { return $this->hasOne(OrderDelivery::class); }
     /**
+     * @return HasOne
+     */
+    public function payment(): HasOne { return $this->hasOne(Payment::class); }
+    /**
      * @return HasMany
      */
-    public function payments(): HasMany { return $this->hasMany(Payment::class); }
+    public function paymentChanges(): HasMany { return $this->hasMany(PaymentChange::class); }
 }

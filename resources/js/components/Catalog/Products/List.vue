@@ -89,7 +89,7 @@ const getProducts = async () => {
     let categorySegments = categoryPath ? categoryPath.split('/').filter(Boolean) : [];
     let categoryCode = categorySegments.length ? categorySegments[categorySegments.length - 1] : '';
 
-    const response = await axios.get(`/shop/products`,
+    const response = await axios.get(`/api/products`,
         {
             params:
                 {

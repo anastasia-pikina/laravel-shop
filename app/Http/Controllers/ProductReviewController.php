@@ -2,45 +2,73 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Product;
-use Illuminate\Http\Request;
 use App\Models\ProductReview;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Auth;
+use App\Http\Resources\ProductReviewResource;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class ProductReviewController extends Controller
 {
+	/**
+	 * @param Request $request
+	 *
+	 * @return array
+	 */
+	public function index(Request $request): array
+	{
+		$validated = $request->validate([
+			'page' => 'sometimes|integer|min:1',
+			'limit' => 'sometimes|integer|min:1|max:100',
+			'product_id' => 'required|integer|min:1',
+		]);
 
-    public function index(Request $request): array
-    {
-        $page = $request->get('page', 1);
-        $limit = $request->get('limit', 10);
-        $productsCount = DB::table('product_review')
-            ->where('product_id', $request->get('product_id'))
-            ->where('is_confirmed', true)
-            ->count();
-        $prod = ProductReview::query()
-            ->where('product_id', $request->get('product_id'))
-            ->where('is_confirmed', true)
-            ->orderBy('created_at', 'desc')
-            ->skip(($page - 1) * $limit)->take($limit)->get();
-        $productList = [];
-        foreach ($prod as $prodItem) {
-            $prodItem['user'] = $prodItem->user;
-            $productList[] = $prodItem;
-        }
+		$limit = $validated['limit'] ?? 10;
+		$productId = (int) $validated['product_id'];
 
-        return [
-            'reviews' => $productList,
-            'count' => $productsCount,
-        ];
-    }
+		$reviews = ProductReview::with('user')
+			->where('product_id', $productId)
+			->where('is_confirmed', true)
+			->orderBy('created_at', 'desc')
+			->paginate($limit);
 
-    public function update(Request $request)
-    {
-        $fieldList = $request->all();
-        $fieldList['user_id'] = Auth::id();
+		return [
+			'reviews' => ProductReviewResource::collection($reviews->getCollection()),
+			'count' => $reviews->total(),
+		];
+	}
 
-        return ProductReview::create($fieldList);
-    }
+	/**
+	 * @param Request $request
+	 *
+	 * @return JsonResponse
+	 */
+	public function store(Request $request): JsonResponse
+	{
+		$validated = $request->validate([
+			'product_id' => [
+				'required',
+				'integer',
+				'min:1',
+				Rule::exists('products', 'id')
+					->where('is_active', true),
+			],
+			'text' => 'required|string|max:3000',
+			'rating' => 'required|integer|min:1|max:5',
+		]);
+
+		$review = ProductReview::create([
+			'product_id' => $validated['product_id'],
+			'user_id' => $request->user()->id,
+			'text' => $validated['text'],
+			'rating' => $validated['rating'],
+			'is_confirmed' => false,
+		]);
+
+		$review->setRelation('user', $request->user());
+
+		return (new ProductReviewResource($review))
+			->response()
+			->setStatusCode(201);
+	}
 }

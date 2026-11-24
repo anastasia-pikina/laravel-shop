@@ -24,7 +24,7 @@
 - Set `COURIER_DELIVERY_AMOUNT` in `.env` before accepting courier orders. Pickup defaults to free. Prices are RUB decimal strings.
 - Run Laravel's scheduler every minute (`php artisan schedule:run` via cron, or `php artisan schedule:work` in development) to release expired unpaid reservations.
 - `POST /shop/orders` accepts customer contacts, `items` (`product_id`, `quantity`), `payment_method`, and `delivery`; send a UUID in the `Idempotency-Key` header. The server calculates all prices. `GET /shop/pickup-points` lists active pickup points.
-- Online checkout remains disabled until a payment provider adapter verifies callbacks and calls `OrderService::recordOnlinePayment`; then set `SHOP_ONLINE_PAYMENT_ENABLED=true`. Pending refunds require the same provider integration.
+- Online checkout is disabled until a separate payment provider integration is implemented. Dashboard payment statuses are manual records; changing a method or status does not charge or refund money. Older payment attempts and refund requests remain in the payment history.
 
 # Requirements
 - Stable version of [Docker](https://docs.docker.com/engine/install/)
@@ -41,6 +41,7 @@
 
 ### From the second time onwards
 - `docker compose up -d`
+- `docker compose exec -T php php artisan migrate --force`
 
 # Notes
 
