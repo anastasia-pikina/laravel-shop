@@ -22,16 +22,14 @@ class ProductReviewRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'text' => 'nullable',
-            'is_confirmed' => 'boolean',
+            'text' => 'required|string|max:3000',
+            'is_confirmed' => 'required|boolean',
         ];
     }
 
     public function messages() {
         return [
-            'name.required' => 'Поле "Название" обязательно для заполнения.',
-            'price.required' => 'Поле "Цена" обязательно для заполнения.',
-            'price.numeric' => 'Поле "Цена" должно быть числом.',
+            'text' => 'Поле "Отзыв" обязательно для заполнения.',
         ];
     }
 }

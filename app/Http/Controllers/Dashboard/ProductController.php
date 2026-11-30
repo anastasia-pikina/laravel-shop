@@ -2,138 +2,228 @@
 
 namespace App\Http\Controllers\Dashboard;
 
-use App\Http\Controllers\Controller;
-use App\Models\ProductCategory;
-use App\Models\Product;
-use App\Http\Requests\ProductRequest;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Contracts\View\Factory;
-use Illuminate\Contracts\View\View;
-use Illuminate\Http\Request;
-use Illuminate\Http\RedirectResponse;
 use App\Enums\ImageType;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\ProductRequest;
+use App\Models\Product;
+use App\Models\ProductCategory;
+use App\Services\ImageService;
+use App\Services\ProductCategoryService;
+use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use RuntimeException;
+use Throwable;
 
 class ProductController extends Controller
 {
-	private const STORAGE_PATH = 'product/source/';
+    public function __construct(
+        private readonly ImageService $imageService,
+        private readonly ProductCategoryService $productCategoryService,
+    ) {}
 
-	/**
-	 * @param Request $request
-	 *
-	 * @return Factory|View
-	 */
-	public function index(Request $request): Factory|View
-	{
-		$validated = $request->validate([
-			'per_page' => 'sometimes|integer|min:1|max:100',
-			'page' => 'sometimes|integer|min:1',
-		]);
+    public function index(Request $request): View
+    {
+        $validated = $request->validate([
+            'per_page' => 'sometimes|integer|min:1|max:100',
+            'page' => 'sometimes|integer|min:1',
+        ]);
 
-		$products = Product::latest()
-			->paginate($validated['per_page'] ?? config('dashboard.per_page'))
-			->withQueryString();
+        $products = Product::with('category')
+            ->latest()
+            ->paginate($validated['per_page'] ?? config('dashboard.per_page'))
+            ->withQueryString()
+            ->through(function (Product $product) {
+                $product->image_url = $this->imageService->url(
+                    ImageType::Product,
+                    $product->image
+                );
 
-		return view('dashboard.products.index', [
-			'products' => $products,
-		]);
-	}
+                return $product;
+            });
 
-	/**
-	 * @param Request $request
-	 *
-	 * @return Factory|View
-	 */
-	public function create(Request $request): Factory|View
-	{
-		$categories = ProductCategory::get(['id', 'name']);
-		$selectedCategoryId = $request->integer('category_id') ?: null;
+        return view('dashboard.products.index', [
+            'products' => $products,
+        ]);
+    }
 
-		return view(
-			'dashboard.products.create',
-			compact('categories', 'selectedCategoryId')
-		);
-	}
+    public function create(Request $request): View
+    {
+        $selectedCategoryId = $request->integer('category_id') ?: null;
 
-	/**
-	 * Store a newly created resource in storage.
-	 */
-	public function store(ProductRequest $request): RedirectResponse
-	{
-		$data = $request->validated();
+        return view(
+            'dashboard.products.create',
+            [
+                'categories' => $this->productCategoryService->getAllCategories(),
+                'selectedCategoryId' => $selectedCategoryId,
+                'returnToCategory' => $request->boolean('return_to_category'),
+            ]
+        );
+    }
 
-		$data['image'] = null;
+    /**
+     * @throws Throwable
+     */
+    public function store(ProductRequest $request): RedirectResponse
+    {
+        $data = $request->validated();
 
-		if ($request->hasFile('image')) {
-			$path = $request->file('image')
-				->store(
-					ImageType::Product->directory(),
-					config('images.disk')
-				);
+        unset($data['remove_image']);
 
-			$data['image'] = basename($path);
-		}
+        $newImage = null;
+        try {
+            $newImage = $this->resolveImage($request);
+            $data['image'] = $newImage;
+            $product = Product::create($data);
+            if (! $product->exists) {
+                throw new RuntimeException(
+                    __('dashboard/products.errors.create')
+                );
+            }
+        } catch (Throwable $e) {
+            $this->deleteImageSafely($newImage);
 
-		Product::create($data);
+            return $this->backWithError($e, __('dashboard/products.errors.create'));
+        }
 
-		return redirect()->route('dashboard.products.index')->with('global', 'Запись успешно создана.');
-	}
+        if ($request->boolean('return_to_category') && $product->category) {
+            return redirect()
+                ->to($product->category->getDashboardUrl())
+                ->with('global', __('dashboard/products.success.create'));
+        }
 
-	/**
-	 * Display the specified resource.
-	 */
-	public function show(Product $product)
-	{
-		//
-	}
+        return redirect()
+            ->route('dashboard.products.index')
+            ->with('global', __('dashboard/products.success.create'));
+    }
 
-	/**
-	 * Show the form for editing the specified resource.
-	 */
-	public function edit(Product $product)
-	{
-		$categories = ProductCategory::query()->select('id', 'name')->get();
+    public function edit(Product $product): View
+    {
+        $product->image_url = $this->imageService->url(
+            ImageType::Product,
+            $product->image,
+            400,
+            400
+        );
 
-		$result = view('dashboard.products.edit', compact('product'))
-			->with('categories', $categories);
+        return view(
+            'dashboard.products.edit',
+            [
+                'product' => $product,
+                'categories' => $this->productCategoryService->getAllCategories(),
+            ]
+        );
+    }
 
-		return $result;
-	}
+    /**
+     * @throws Throwable
+     */
+    public function update(
+        ProductRequest $request,
+        Product $product,
+    ): RedirectResponse {
+        $data = $request->validated();
+        unset($data['remove_image']);
 
-	/**
-	 * Update the specified resource in storage.
-	 */
-	public function update(ProductRequest $request, Product $product)
-	{
-		$image = $request->file('image');
-		$isRemoveImage = $request->get('remove_image');
-		$data = $request->all();
+        $oldImage = $product->image;
+        $newImage = null;
 
-		if ($image) {
-			$path = $image->store(self::STORAGE_PATH, 'public');
-			$data['image'] = basename($path);
-		}
+        try {
+            $newImage = $this->resolveImage($request, $oldImage);
+            $data['image'] = $newImage;
+            if (! $product->update($data)) {
+                throw new RuntimeException(__('dashboard/products.errors.update'));
+            }
+        } catch (Throwable $e) {
+            if ($newImage !== null && $newImage !== $oldImage) {
+                $this->deleteImageSafely($newImage);
+            }
 
-		$old = $product->image;
-		if ((isset($data['image']) && $old) || $isRemoveImage) {
-			Storage::disk('public')->delete(self::STORAGE_PATH . $old);
+            return $this->backWithError($e, __('dashboard/products.errors.update'));
+        }
 
-			if ($isRemoveImage) {
-				$data['image'] = null;
-			}
-		}
+        if ($oldImage !== $product->image) {
+            $this->deleteImageSafely($oldImage);
+        }
 
-		$product->update($data);
+        return redirect()
+            ->route('dashboard.products.index')
+            ->with('global', __('dashboard/products.success.update'));
+    }
 
-		return redirect()->route('dashboard.products.index')->with('global', 'Запись успешно обновлена.');
-	}
+    /**
+     * Remove the specified resource from storage.
+     */
+    public function destroy(Product $product): RedirectResponse
+    {
+        $image = $product->image;
 
-	/**
-	 * Remove the specified resource from storage.
-	 */
-	public function destroy(Product $product)
-	{
-		$product->delete();
+        try {
+            if (! $product->delete()) {
+                throw new RuntimeException(__('dashboard/products.errors.delete'));
+            }
+        } catch (Throwable $e) {
+            return $this->backWithError($e, __('dashboard/products.errors.errors'));
+        }
 
-		return redirect()->route('products.index')->with('global', 'Запись успешно удалена.');
-	}
+        $this->deleteImageSafely($image);
+
+        return redirect()
+            ->route('dashboard.products.index')
+            ->with('global', __('dashboard/products.success.update'));
+    }
+
+    private function resolveImage(ProductRequest $request, ?string $currentImage = null): ?string
+    {
+        if ($request->boolean('remove_image')) {
+            return null;
+        }
+
+        if ($request->hasFile('image')) {
+            return $this->imageService->upload(
+                ImageType::Product,
+                $request->file('image')
+            );
+        }
+
+        return $currentImage;
+    }
+
+    private function deleteImageSafely(?string $filename): void
+    {
+        if ($filename === null) {
+            return;
+        }
+
+        try {
+            $this->imageService->delete(
+                ImageType::Product,
+                $filename
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * @return Collection<int, ProductCategory>
+     */
+    private function getCategories(): Collection
+    {
+        return ProductCategory::orderBy('name')->get(['id', 'name']);
+    }
+
+    private function backWithError(
+        Throwable $e,
+        string $message,
+    ): RedirectResponse {
+        report($e);
+
+        return back()
+            ->withInput()
+            ->with('error', __('dashboard/common.errors.operation_failed', [
+                'message' => $message,
+            ]));
+    }
 }

@@ -6,81 +6,95 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\ProductCategoryRequest;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Services\ProductCategoryService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\Arr;
+use RuntimeException;
+use Throwable;
 
 class ProductCategoryController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index(Request $request)
+    public function __construct(
+        private readonly ProductCategoryService $productCategoryService,
+    )
     {
-        $parentId = $request->query('parent_id');
+    }
 
-        $perPage = $request->integer('per_page', config('dashboard.per_page'));
+    public function index(Request $request, ?string $path = null): View
+    {
+        $validated = $request->validate([
+            'per_page' => 'sometimes|integer|min:1|max:100',
+            'categories_page' => 'sometimes|integer|min:1',
+            'products_page' => 'sometimes|integer|min:1',
+        ]);
 
-        $categories = ProductCategory::query()
-            ->where('parent_category_id', $parentId)
+        $currentCategory = $this->resolveCategory($path);
+        $currentCategoryId = $currentCategory?->id;
+
+        $perPage = $validated['per_page'] ?? config('dashboard.per_page');
+
+        $categories = ProductCategory::with('ancestors')
+            ->where('parent_category_id', $currentCategoryId)
             ->latest('id')
-            ->paginate($perPage);
+            ->paginate($perPage, ['*'], 'categories_page')
+            ->withQueryString();
 
         $products = Product::query()
-            ->where('category_id', $parentId)
+            ->where('category_id', $currentCategoryId)
             ->latest('id')
-            ->paginate($perPage);
+            ->paginate($perPage, ['*'], 'products_page')
+            ->withQueryString();
 
-        $breadcrumbs = [];
-        $current = $parentId ? ProductCategory::find($parentId) : null;
-        while ($current) {
-            array_unshift($breadcrumbs, $current);
-            $current = $current->parent;
-        }
-
-        return view('dashboard.categories.index', compact('categories', 'products', 'breadcrumbs'));
+        return view('dashboard.categories.index', [
+            'category' => $currentCategory,
+            'categories' => $categories,
+            'products' => $products,
+            'breadcrumbs' => $currentCategory?->getDashboardBreadcrumbs(Arr::only($validated, ['per_page'])) ?? [],
+            'currentCategory' => $currentCategory,
+        ]);
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create(Request $request)
+    public function create(Request $request): View
     {
-        $categories = ProductCategory::query()->select('id', 'name')->get();
-        $parentCategoryId = $request->query('parent_category_id');
-        return view('dashboard.categories.create', compact('categories', 'parentCategoryId'));
+        return view(
+            'dashboard.categories.create',
+            [
+                'categories' => $this->productCategoryService->getAllCategories(),
+                'parentCategoryId' => $request->integer('parent_category_id') ?: null,
+            ]
+        );
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(ProductCategoryRequest $request)
+    public function store(ProductCategoryRequest $request): RedirectResponse
     {
         $data = $request->validated();
-        ProductCategory::create($data);
 
-        $redirect = isset($data['parent_category_id'])
-            ? route('dashboard.categories.index', ['parent_id' => $data['parent_category_id']])
-            : route('dashboard.categories.index');
+        try {
+            $category = ProductCategory::create($data);
+            if (!$category->exists) {
+                throw new RuntimeException(__('dashboard/categories.errors.create'));
+            }
+        } catch (Throwable $e) {
 
-        return redirect($redirect)->with('global', 'Запись успешно создана.');
+            return $this->backWithError($e, __('dashboard/categories.errors.create'));
+        }
+
+        $redirect = $category->parent?->getDashboardUrl()
+            ?? route('dashboard.categories.index');
+
+        return redirect($redirect)->with('global', __('dashboard/categories.success.create'));
     }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(ProductCategory $category)
+    public function edit(ProductCategory $category): View
     {
-        //
-    }
-
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(ProductCategory $category)
-    {
-        $categories = ProductCategory::query()->select('id', 'name')->whereNot('id', $category->id)->get();
-        return view('dashboard.categories.edit')
-            ->with('category', $category)
-            ->with('categories', $categories);
+        return view('dashboard.categories.edit',
+            [
+                'category' => $category,
+                'categories' => $this->productCategoryService->getAllCategories($category),
+            ]
+        );
     }
 
     /**
@@ -100,5 +114,37 @@ class ProductCategoryController extends Controller
     {
         $category->delete();
         return redirect()->route('dashboard.categories.index')->with('global', 'Запись успешно удалена.');
+    }
+
+    private function resolveCategory(?string $path): ?ProductCategory
+    {
+        if ($path === null) {
+            return null;
+        }
+
+        $category = null;
+
+        foreach (explode('/', $path) as $code) {
+            $category = ProductCategory::query()
+                ->where('code', $code)
+                ->where('parent_category_id', $category?->id)
+                ->firstOrFail();
+        }
+
+        return $category;
+    }
+
+    private function backWithError(
+        Throwable $e,
+        string    $message,
+    ): RedirectResponse
+    {
+        report($e);
+
+        return back()
+            ->withInput()
+            ->with('error', __('dashboard/common.errors.operation_failed', [
+                'message' => $message,
+            ]));
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class ProductCategoryRequest extends FormRequest
 {
@@ -21,18 +22,35 @@ class ProductCategoryRequest extends FormRequest
      */
     public function rules(): array
     {
+        $category = $this->route('category');
+
         return [
             'name' => 'required|string|max:255',
-            'code' => 'required|string|max:255',
-            'parent_category_id' => 'nullable|integer|exists:product_categories,id',
+            'code' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('product_categories', 'code')
+                    ->ignore($category),
+            ],
+            'parent_category_id' => [
+                'bail',
+                'nullable',
+                'integer',
+                'exists:product_categories,id',
+                Rule::notIn($category?->getDescendantIds() ?? []),
+            ],
         ];
     }
 
-    public function messages() {
+    public function messages(): array
+    {
         return [
             'name.required' => 'Поле "Название" обязательно для заполнения.',
             'code.required' => 'Поле "Символьный код" обязательно для заполнения.',
-           // 'parent_category_id.integer' => 'Поле "Символьный код" обязательно для заполнения.',
+            'code.unique' => 'Категория с таким символьным кодом уже существует.',
+            'parent_category_id.exists' => 'Выбранная родительская категория не существует.',
+            'parent_category_id.not_in' => 'Нельзя выбрать саму категорию или её потомка в качестве родительской.',
         ];
     }
 }

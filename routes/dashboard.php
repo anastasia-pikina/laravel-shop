@@ -13,11 +13,19 @@ Route::get('/', function () {
 })->middleware(['verified'])->name('dashboard');
 
 Route::name('dashboard.')->group(function () {
-    Route::resource('products', ProductController::class);
-    Route::resource('reviews', ProductReviewController::class);
-    Route::resource('categories', ProductCategoryController::class);
-    Route::put('reviews/{review}/confirm', [ProductReviewController::class, 'confirm'])
+    Route::resource('products', ProductController::class)->except(['show']);
+    Route::resource('reviews', ProductReviewController::class)
+        ->except(['create', 'store', 'show']);
+    Route::patch('reviews/{review}/confirm', [ProductReviewController::class, 'confirm'])
         ->name('reviews.confirm');
+    //Route::resource('categories', ProductCategoryController::class);
+    Route::resource('categories', ProductCategoryController::class)
+        ->except(['index', 'show']);
+
+    Route::get('categories/{path?}', [ProductCategoryController::class, 'index'])
+        ->where('path', '.*')
+        ->name('categories.index');
+
     Route::post('products/{product}/inventory/adjust', [InventoryController::class, 'adjust'])
         ->name('inventory.adjust');
     Route::resource('pickup-points', PickupPointController::class)->only(['index', 'store', 'update']);

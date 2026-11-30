@@ -1,8 +1,13 @@
 @extends('dashboard.layouts.master')
 @section('content')
-    <h1 class="text-2xl font-bold text-gray-800">Создать запись</h1>
+    <h1 class="text-2xl font-bold text-gray-800">Создание товара</h1>
     <form action="{{ route('dashboard.products.store') }}" method="POST" enctype="multipart/form-data" class="max-w-lg mt-6 space-y-4">
         @csrf
+        @if (session('error'))
+            <div class="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                {{ session('error') }}
+            </div>
+        @endif
         <div>
             <label for="name" class="block text-sm font-medium text-gray-700">Название</label>
             <input type="text" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500" id="name" name="name" value="{{old('name')}}">
@@ -43,6 +48,9 @@
             <p class="text-red-600 text-sm mt-1">{{ $message }}</p>
             @enderror
         </div>
+        <input type="hidden"
+               name="return_to_category"
+               value="{{ old('return_to_category', (int) $returnToCategory) }}">
         <button type="submit" class="bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700">Сохранить</button>
     </form>
 @endsection

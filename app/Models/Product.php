@@ -42,6 +42,15 @@ class Product extends Model
         return $this->hasOne(InventoryBalance::class);
     }
 
+    public function getUrl(): string
+    {
+        $categoryPath = collect($this->category->getBreadcrumbs())
+            ->pluck('code')
+            ->implode('/');
+
+        return url("products/{$categoryPath}/{$this->id}");
+    }
+
     protected static function booted(): void
     {
         static::creating(function (Product $product) {

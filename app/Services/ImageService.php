@@ -7,11 +7,29 @@ use Intervention\Image\ImageManager;
 use Intervention\Image\Drivers\Gd\Driver as GdDriver;
 use Intervention\Image\Format;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Http\UploadedFile;
 use App\Enums\ImageType;
 use RuntimeException;
 
 class ImageService
 {
+	public function upload(
+		ImageType $type,
+		UploadedFile $file
+	): string {
+		$path = $file->store(
+			$type->directory(),
+			config('images.disk')
+		);
+
+		if ($path === false) {
+			throw new RuntimeException(
+				'Не удалось сохранить изображение.'
+			);
+		}
+
+		return basename($path);
+	}
 	/**
 	 * @param string $path
 	 * @param int $width
@@ -95,6 +113,54 @@ class ImageService
 	}
 
 	/**
+	 * @param ImageType $type
+	 * @param string|null $filename
+	 *
+	 * @return void
+	 */
+	public function delete(
+		ImageType $type,
+		?string $filename
+	): void {
+		if (!$filename) {
+			return;
+		}
+
+		$path = $type->directory() . $filename;
+
+		$disk = Storage::disk(config('images.disk'));
+
+		if (!$disk->delete($path)) {
+			throw new RuntimeException(
+				'Не удалось удалить изображение.'
+			);
+		}
+
+		$this->clearCache($type, $filename);
+	}
+
+	/**
+	 * @param ImageType $type
+	 * @param string $filename
+	 *
+	 * @return void
+	 */
+	public function clearCache(
+		ImageType $type,
+		string $filename
+	): void {
+		$path = $type->directory() . $filename;
+
+		$disk = Storage::disk(config('images.disk'));
+
+		if (!$disk->deleteDirectory($this->getCacheDirectory($path))) {
+			throw new RuntimeException(
+				'Не удалось удалить кеш изображения.'
+			);
+		}
+	}
+
+	/**
 	 * @param string $path
 	 * @param int $width
 	 * @param int $height
@@ -107,11 +173,15 @@ class ImageService
 		int $height
 	): string {
 		return sprintf(
-			'%s/%dx%d/%s.webp',
-			config('images.cache_directory'),
+			'%s/%dx%d.webp',
+			$this->getCacheDirectory($path),
 			$width,
-			$height,
-			$path
+			$height
 		);
+	}
+
+	private function getCacheDirectory(string $path): string
+	{
+		return config('images.cache_directory') . '/' . $path;
 	}
 }

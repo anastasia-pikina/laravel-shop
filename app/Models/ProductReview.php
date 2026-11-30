@@ -16,8 +16,21 @@ class ProductReview extends Model
         'rating'
     ];
 
+    protected function casts(): array
+    {
+        return [
+            'is_confirmed' => 'boolean',
+            'rating' => 'integer',
+        ];
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(Product::class);
     }
 }

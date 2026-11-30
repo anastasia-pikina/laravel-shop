@@ -3,19 +3,39 @@
     <div class="flex justify-between items-center">
         <h1 class="text-2xl font-bold text-gray-800">Категории</h1>
         <div class="flex gap-2">
-            <a href="{{ route('dashboard.products.create', request()->has('parent_id') ? ['category_id' => request('parent_id')] : []) }}" class="bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700">Создать товар</a>
-            <a href="{{ route('dashboard.categories.create', request()->has('parent_id') ? ['parent_category_id' => request('parent_id')] : []) }}" class="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700">Создать подкатегорию</a>
+            <x-button href="{{ route('dashboard.products.create', [
+                    'category_id' => $currentCategory?->id,
+                    'return_to_category' => 1,
+                ]) }}">
+                {{ __('dashboard/products.create') }}
+            </x-button>
+            <x-button href="{{ route('dashboard.categories.create', $category ? ['parent_category_id' => $category->id] : []) }}">
+                {{ __('dashboard/categories.create') }}
+            </x-button>
         </div>
     </div>
     @if(count($breadcrumbs) > 0)
         <nav aria-label="breadcrumb" class="mt-4">
-            <ol class="flex items-center space-x-2 text-sm text-gray-600">
-                <li><a href="{{ route('dashboard.categories.index') }}" class="hover:text-indigo-600">Корневые</a></li>
+            <ol class="flex items-center gap-2">
+                <li>
+                    <a href="{{ route('dashboard.categories.index', request()->only('per_page')) }}"
+                       class="hover:text-indigo-600">
+                        Корневые
+                    </a>
+                </li>
+
                 @foreach($breadcrumbs as $crumb)
                     @if($loop->last)
-                        <li class="text-gray-900 font-medium">{{ $crumb->name }}</li>
+                        <li class="text-gray-900 font-medium">
+                            {{ $crumb['name'] }}
+                        </li>
                     @else
-                        <li><a href="{{ route('dashboard.categories.index', ['parent_id' => $crumb->id]) }}" class="hover:text-indigo-600">{{ $crumb->name }}</a></li>
+                        <li>
+                            <a href="{{ $crumb['url'] }}"
+                               class="hover:text-indigo-600">
+                                {{ $crumb['name'] }}
+                            </a>
+                        </li>
                     @endif
                 @endforeach
             </ol>
@@ -39,7 +59,7 @@
                     <tr>
                         <td class="px-4 py-3 whitespace-nowrap">{{ $category->id }}</td>
                         <td class="px-4 py-3 whitespace-nowrap">
-                            <a href="{{ route('dashboard.categories.index', ['parent_id' => $category->id]) }}" class="text-indigo-600 hover:underline">{{ $category->name }}</a>
+                            <a href="{{ $category->getDashboardUrl(request()->only('per_page')) }}" class="text-indigo-600 hover:underline">{{ $category->name }}</a>
                         </td>
                         <td class="px-4 py-3 whitespace-nowrap">{{ $category->code }}</td>
                         <td class="px-4 py-3 whitespace-nowrap">

@@ -28,10 +28,13 @@ class ProductRequest extends FormRequest
             'category_id' => 'required',
             'image' => 'image|mimes:jpeg,png,jpg,gif,svg,webp',
             'is_active' => 'sometimes|boolean',
+            'remove_image' => 'sometimes|boolean',
+            'return_to_category' => 'sometimes|boolean'
         ];
     }
 
-    public function messages() {
+    public function messages()
+    {
         return [
             'name.required' => 'Поле "Название" обязательно для заполнения.',
             'price.required' => 'Поле "Цена" обязательно для заполнения.',
