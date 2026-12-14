@@ -155,23 +155,27 @@ class ProductController extends Controller
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(Product $product): RedirectResponse
+    public function destroy(Request $request, Product $product): RedirectResponse
     {
         $image = $product->image;
+        $redirect = route('dashboard.products.index');
+
+        if ($request->boolean('return_to_category') && $product->category) {
+            $redirect = $product->category->getDashboardUrl();
+        }
 
         try {
             if (! $product->delete()) {
                 throw new RuntimeException(__('dashboard/products.errors.delete'));
             }
         } catch (Throwable $e) {
-            return $this->backWithError($e, __('dashboard/products.errors.errors'));
+            return $this->backWithError($e, __('dashboard/products.errors.delete'));
         }
 
         $this->deleteImageSafely($image);
 
-        return redirect()
-            ->route('dashboard.products.index')
-            ->with('global', __('dashboard/products.success.update'));
+        return redirect($redirect)
+            ->with('global', __('dashboard/products.success.delete'));
     }
 
     private function resolveImage(ProductRequest $request, ?string $currentImage = null): ?string

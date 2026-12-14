@@ -2,14 +2,16 @@
 
 namespace App\Http\Controllers\Dashboard;
 
+use App\Enums\ImageType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ProductCategoryRequest;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Services\ImageService;
 use App\Services\ProductCategoryService;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Contracts\View\View;
 use Illuminate\Support\Arr;
 use RuntimeException;
 use Throwable;
@@ -18,9 +20,8 @@ class ProductCategoryController extends Controller
 {
     public function __construct(
         private readonly ProductCategoryService $productCategoryService,
-    )
-    {
-    }
+        private readonly ImageService $imageService,
+    ) {}
 
     public function index(Request $request, ?string $path = null): View
     {
@@ -45,10 +46,19 @@ class ProductCategoryController extends Controller
             ->where('category_id', $currentCategoryId)
             ->latest('id')
             ->paginate($perPage, ['*'], 'products_page')
-            ->withQueryString();
+            ->withQueryString()
+            ->through(function (Product $product) {
+                $product->image_url = $this->imageService->url(
+                    ImageType::Product,
+                    $product->image,
+                    100,
+                    100,
+                );
+
+                return $product;
+            });
 
         return view('dashboard.categories.index', [
-            'category' => $currentCategory,
             'categories' => $categories,
             'products' => $products,
             'breadcrumbs' => $currentCategory?->getDashboardBreadcrumbs(Arr::only($validated, ['per_page'])) ?? [],
@@ -73,7 +83,7 @@ class ProductCategoryController extends Controller
 
         try {
             $category = ProductCategory::create($data);
-            if (!$category->exists) {
+            if (! $category->exists) {
                 throw new RuntimeException(__('dashboard/categories.errors.create'));
             }
         } catch (Throwable $e) {
@@ -81,10 +91,7 @@ class ProductCategoryController extends Controller
             return $this->backWithError($e, __('dashboard/categories.errors.create'));
         }
 
-        $redirect = $category->parent?->getDashboardUrl()
-            ?? route('dashboard.categories.index');
-
-        return redirect($redirect)->with('global', __('dashboard/categories.success.create'));
+        return redirect($this->getParentRedirectUrl($category))->with('global', __('dashboard/categories.success.create'));
     }
 
     public function edit(ProductCategory $category): View
@@ -100,20 +107,54 @@ class ProductCategoryController extends Controller
     /**
      * Update the specified resource in storage.
      */
-    public function update(ProductCategoryRequest $request, ProductCategory $category)
+    public function update(ProductCategoryRequest $request, ProductCategory $category): RedirectResponse
     {
-        $category->update($request->validated());
+        try {
+            if (! $category->update($request->validated())) {
+                throw new RuntimeException(
+                    __('dashboard/categories.errors.update')
+                );
+            }
+        } catch (Throwable $e) {
+            return $this->backWithError(
+                $e,
+                __('dashboard/categories.errors.update')
+            );
+        }
 
-        return redirect()->route('dashboard.categories.index')->with('global', 'Запись успешно обновлена.');
+        return redirect($this->getParentRedirectUrl($category))
+            ->with('global', __('dashboard/categories.success.update'));
     }
 
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(ProductCategory $category)
+    public function destroy(ProductCategory $category): RedirectResponse
     {
-        $category->delete();
-        return redirect()->route('dashboard.categories.index')->with('global', 'Запись успешно удалена.');
+        if ($category->children()->exists() || $category->products()->exists()) {
+            return back()->with(
+                'error',
+                __('dashboard/categories.errors.not_empty')
+            );
+        }
+
+        $redirect = $this->getParentRedirectUrl($category);
+
+        try {
+            if (! $category->delete()) {
+                throw new RuntimeException(
+                    __('dashboard/categories.errors.delete')
+                );
+            }
+        } catch (Throwable $e) {
+            return $this->backWithError(
+                $e,
+                __('dashboard/categories.errors.delete')
+            );
+        }
+
+        return redirect($redirect)
+            ->with('global', __('dashboard/categories.success.delete'));
     }
 
     private function resolveCategory(?string $path): ?ProductCategory
@@ -136,9 +177,8 @@ class ProductCategoryController extends Controller
 
     private function backWithError(
         Throwable $e,
-        string    $message,
-    ): RedirectResponse
-    {
+        string $message,
+    ): RedirectResponse {
         report($e);
 
         return back()
@@ -146,5 +186,11 @@ class ProductCategoryController extends Controller
             ->with('error', __('dashboard/common.errors.operation_failed', [
                 'message' => $message,
             ]));
+    }
+
+    private function getParentRedirectUrl(ProductCategory $category): string
+    {
+        return $category->parent?->getDashboardUrl()
+            ?? route('dashboard.categories.index');
     }
 }

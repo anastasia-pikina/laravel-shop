@@ -6,9 +6,9 @@
         @csrf
         @method('PUT')
         @if (session('error'))
-            <div class="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <x-dashboard.error>
                 {{ session('error') }}
-            </div>
+            </x-dashboard.error>
         @endif
         <div>
             <label for="name" class="block text-sm font-medium text-gray-700">Название</label>

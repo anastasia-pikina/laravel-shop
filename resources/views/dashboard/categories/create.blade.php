@@ -1,6 +1,6 @@
 @extends('dashboard.layouts.master')
 @section('content')
-    <h1 class="text-2xl font-bold text-gray-800">{{ __('dashboard/categories.create') }}</h1>
+    <h1 class="text-2xl font-bold text-gray-800">{{ __('dashboard/categories.actions.create') }}</h1>
     <form action="{{ route('dashboard.categories.store') }}" method="POST" class="max-w-lg mt-6 space-y-4">
         @csrf
         @if (session('error'))

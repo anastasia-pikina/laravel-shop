@@ -4,9 +4,9 @@
     <form action="{{ route('dashboard.products.store') }}" method="POST" enctype="multipart/form-data" class="max-w-lg mt-6 space-y-4">
         @csrf
         @if (session('error'))
-            <div class="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <x-dashboard.error>
                 {{ session('error') }}
-            </div>
+            </x-dashboard.error>
         @endif
         <div>
             <label for="name" class="block text-sm font-medium text-gray-700">Название</label>

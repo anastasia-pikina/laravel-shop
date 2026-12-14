@@ -26,7 +26,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        Paginator::useBootstrap();
+        Paginator::useTailwind();
         Gate::define('manage-shop', fn (User $user) => $user->is_admin);
     }
 }

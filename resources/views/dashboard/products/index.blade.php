@@ -2,16 +2,18 @@
 @section('content')
     <div class="flex justify-between items-center">
         <h1 class="text-2xl font-bold text-gray-800">{{ __('dashboard/products.title') }}</h1>
-        <a href="{{ route('dashboard.products.create') }}" class="bg-indigo-600 text-white px-4 py-2 rounded-md !no-underline hover:bg-indigo-700">
-            {{ __('dashboard/products.create') }}
-        </a>
+        <x-dashboard.button_a
+            href="{{ route('dashboard.products.create') }}"
+        >
+            {{ __('dashboard/products.actions.create') }}
+        </x-dashboard.button_a>
     </div>
+    @if (session('error'))
+        <x-dashboard.error>
+            {{ session('error') }}
+        </x-dashboard.error>
+    @endif
     <div class="overflow-x-auto mt-6">
-        @if (session('error'))
-            <div class="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                {{ session('error') }}
-            </div>
-        @endif
         <table class="min-w-full divide-y divide-gray-200 text-sm">
             <thead class="bg-gray-50">
             <tr>
@@ -38,11 +40,23 @@
                     <td class="px-4 py-3 whitespace-nowrap">{{ $product->price }}</td>
                     <td class="px-4 py-3 whitespace-nowrap">{{ $product->category->name }}</td>
                     <td class="px-4 py-3 whitespace-nowrap">
+                        <x-dashboard.button_a
+                            href="{{route('dashboard.products.edit', $product)}}"
+                            padding="px-3 py-1"
+                            text="text-xs">
+                            {{ __('dashboard/products.actions.edit') }}
+                        </x-dashboard.button_a>
                         <form action="{{ route('dashboard.products.destroy', $product) }}" method="POST" class="inline-block">
                             @csrf @method('DELETE')
-                            <button class="bg-red-600 text-white px-3 py-1 rounded-md text-xs hover:bg-red-700" onclick="return confirm('{{__('dashboard/products.confirm.delete') }}')">
-                                {{ __('dashboard/common.actions.delete') }}
-                            </button>
+                            <x-dashboard.button
+                                href="route('dashboard.categories.edit', $category)"
+                                onclick="return confirm('{{ __('dashboard/products.confirm.delete') }}')"
+                                padding="px-3 py-1"
+                                color="bg-red-600 hover:bg-red-700"
+                                text="text-xs"
+                            >
+                                {{ __('dashboard/products.actions.delete') }}
+                            </x-dashboard.button>
                         </form>
                     </td>
                 </tr>
