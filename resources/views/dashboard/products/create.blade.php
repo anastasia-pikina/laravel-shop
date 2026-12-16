@@ -1,6 +1,6 @@
 @extends('dashboard.layouts.master')
 @section('content')
-    <h1 class="text-2xl font-bold text-gray-800">Создание товара</h1>
+    <h1 class="text-2xl font-bold text-gray-800">{{ __('dashboard/products.create_title') }}</h1>
     <form action="{{ route('dashboard.products.store') }}" method="POST" enctype="multipart/form-data" class="max-w-lg mt-6 space-y-4">
         @csrf
         @if (session('error'))
@@ -51,6 +51,13 @@
         <input type="hidden"
                name="return_to_category"
                value="{{ old('return_to_category', (int) $returnToCategory) }}">
-        <button type="submit" class="bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700">Сохранить</button>
+        <x-dashboard.button
+            type="submit"
+            padding="px-4 py-2"
+            color="bg-green-600 hover:bg-green-700"
+            text="text-base"
+        >
+            {{ __('dashboard/common.actions.save') }}
+        </x-dashboard.button>
     </form>
 @endsection

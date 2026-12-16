@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Dashboard;
 
-use App\Http\Controllers\Controller;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
@@ -11,7 +10,7 @@ use App\Http\Requests\ProductReviewRequest;
 use RuntimeException;
 use Throwable;
 
-class ProductReviewController extends Controller
+class ProductReviewController extends DashboardController
 {
     public function index(Request $request): View
     {
@@ -77,16 +76,5 @@ class ProductReviewController extends Controller
         return redirect()
             ->route('dashboard.reviews.index')
             ->with('global', __('dashboard/reviews.success.update_status'));
-    }
-
-    private function backWithError(
-        Throwable $e,
-        string $message,
-    ): RedirectResponse {
-        report($e);
-
-        return back()
-            ->withInput()
-            ->with('error', __('dashboard/common.errors.operation_failed', ['message' => $message]));
     }
 }

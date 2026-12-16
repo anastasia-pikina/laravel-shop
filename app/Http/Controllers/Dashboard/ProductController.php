@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Dashboard;
 
 use App\Enums\ImageType;
-use App\Http\Controllers\Controller;
 use App\Http\Requests\ProductRequest;
 use App\Models\Product;
 use App\Models\ProductCategory;
@@ -16,7 +15,7 @@ use Illuminate\Http\Request;
 use RuntimeException;
 use Throwable;
 
-class ProductController extends Controller
+class ProductController extends DashboardController
 {
     public function __construct(
         private readonly ImageService $imageService,
@@ -208,26 +207,5 @@ class ProductController extends Controller
         } catch (Throwable $e) {
             report($e);
         }
-    }
-
-    /**
-     * @return Collection<int, ProductCategory>
-     */
-    private function getCategories(): Collection
-    {
-        return ProductCategory::orderBy('name')->get(['id', 'name']);
-    }
-
-    private function backWithError(
-        Throwable $e,
-        string $message,
-    ): RedirectResponse {
-        report($e);
-
-        return back()
-            ->withInput()
-            ->with('error', __('dashboard/common.errors.operation_failed', [
-                'message' => $message,
-            ]));
     }
 }

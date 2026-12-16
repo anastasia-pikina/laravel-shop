@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Dashboard;
 
 use App\Enums\ImageType;
-use App\Http\Controllers\Controller;
 use App\Http\Requests\ProductCategoryRequest;
 use App\Models\Product;
 use App\Models\ProductCategory;
@@ -16,7 +15,7 @@ use Illuminate\Support\Arr;
 use RuntimeException;
 use Throwable;
 
-class ProductCategoryController extends Controller
+class ProductCategoryController extends DashboardController
 {
     public function __construct(
         private readonly ProductCategoryService $productCategoryService,
@@ -58,10 +57,23 @@ class ProductCategoryController extends Controller
                 return $product;
             });
 
+        $breadcrumbs = [
+            [
+                'name' => __('dashboard/categories.title'),
+                'url' => route(
+                    'dashboard.categories.index',
+                    Arr::only($validated, ['per_page'])
+                ),
+            ],
+            ...($currentCategory?->getDashboardBreadcrumbs(
+                Arr::only($validated, ['per_page'])
+            ) ?? []),
+        ];
+
         return view('dashboard.categories.index', [
             'categories' => $categories,
             'products' => $products,
-            'breadcrumbs' => $currentCategory?->getDashboardBreadcrumbs(Arr::only($validated, ['per_page'])) ?? [],
+            'breadcrumbs' => $breadcrumbs,
             'currentCategory' => $currentCategory,
         ]);
     }
@@ -173,19 +185,6 @@ class ProductCategoryController extends Controller
         }
 
         return $category;
-    }
-
-    private function backWithError(
-        Throwable $e,
-        string $message,
-    ): RedirectResponse {
-        report($e);
-
-        return back()
-            ->withInput()
-            ->with('error', __('dashboard/common.errors.operation_failed', [
-                'message' => $message,
-            ]));
     }
 
     private function getParentRedirectUrl(ProductCategory $category): string

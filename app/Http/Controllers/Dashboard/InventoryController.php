@@ -5,15 +5,31 @@ namespace App\Http\Controllers\Dashboard;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Services\InventoryService;
-use Illuminate\Http\Request;
+use App\Http\Requests\InventoryAdjustRequest;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Validation\ValidationException;
+use Throwable;
 
-class InventoryController extends Controller
+class InventoryController extends DashboardController
 {
-    public function adjust(Request $request, Product $product, InventoryService $inventory)
-    {
-        $data = $request->validate(['delta' => ['required', 'integer', 'between:-1000000,1000000', 'not_in:0']]);
-        $inventory->adjust($product->id, $data['delta'], $request->user()->id);
+    public function adjust(
+        InventoryAdjustRequest $request,
+        Product $product,
+        InventoryService $inventory
+    ): RedirectResponse {
+        $data = $request->validated();
 
-        return back()->with('global', 'Остаток обновлен.');
+        try {
+            $inventory->adjust($product->id, $data['delta'], $request->user()->id);
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            return $this->backWithError(
+                $e,
+                __('inventory.errors.adjust'),
+            );
+        }
+
+        return back()->with('global', __('inventory.success.adjust'));
     }
 }

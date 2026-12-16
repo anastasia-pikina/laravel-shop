@@ -1,6 +1,6 @@
 @extends('dashboard.layouts.master')
 @section('content')
-    <h1 class="text-2xl font-bold text-gray-800">{{ __('dashboard/products.edit') }}</h1>
+    <h1 class="text-2xl font-bold text-gray-800">{{ __('dashboard/products.edit_title') }}</h1>
     <form action="{{ route('dashboard.products.update', $product) }}" method="POST" enctype="multipart/form-data"
           class="max-w-lg mt-6 space-y-4">
         @csrf
@@ -133,12 +133,23 @@
             <label><input type="checkbox" name="is_active" value="1" @checked(old('is_active', $product->is_active))>
                 Активен в каталоге</label>
         </div>
-        <button type="submit" class="bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700">Обновить</button>
-        <button type="submit"
-                form="delete-review-form"
-                class="bg-red-600 text-white px-4 py-2 hover:bg-red-700">
+        <x-dashboard.button
+            type="submit"
+            padding="px-4 py-2"
+            color="bg-green-600 hover:bg-green-700"
+            text="text-base"
+        >
+            {{ __('dashboard/common.actions.update') }}
+        </x-dashboard.button>
+        <x-dashboard.button
+            type="submit"
+            form="delete-review-form"
+            padding="px-4 py-2"
+            color="bg-red-600 hover:bg-red-700"
+            text="text-base"
+        >
             {{ __('dashboard/common.actions.delete') }}
-        </button>
+        </x-dashboard.button>
     </form>
     <form id="delete-review-form"
           action="{{ route('dashboard.products.destroy', $product) }}"

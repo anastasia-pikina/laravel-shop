@@ -30,37 +30,13 @@
             </x-dashboard.button_a>
         </div>
     </div>
-    @if (session('error'))
+    @if (session('error') || $errors->any())
         <x-dashboard.error>
-            {{ session('error') }}
+            {{ session('error') ?? $errors->first() }}
         </x-dashboard.error>
     @endif
-    @if(count($breadcrumbs) > 0)
-        <nav aria-label="breadcrumb" class="mt-4">
-            <ol class="flex items-center gap-2">
-                <li>
-                    <a href="{{ route('dashboard.categories.index', request()->only('per_page')) }}"
-                       class="hover:text-indigo-600">
-                        Корневые
-                    </a>
-                </li>
-
-                @foreach($breadcrumbs as $crumb)
-                    @if($loop->last)
-                        <li class="text-gray-900 font-medium">
-                            {{ $crumb['name'] }}
-                        </li>
-                    @else
-                        <li>
-                            <a href="{{ $crumb['url'] }}"
-                               class="hover:text-indigo-600">
-                                {{ $crumb['name'] }}
-                            </a>
-                        </li>
-                    @endif
-                @endforeach
-            </ol>
-        </nav>
+    @if(count($breadcrumbs) > 0 && $currentCategory !== null)
+        <x-dashboard.breadcrumbs :breadcrumbs="$breadcrumbs" />
     @endif
 
     @if($categories->count())
@@ -94,7 +70,6 @@
                             <form action="{{ route('dashboard.categories.destroy', $category) }}" method="POST" class="inline-block">
                                 @csrf @method('DELETE')
                                 <x-dashboard.button
-                                    href="route('dashboard.categories.edit', $category)"
                                     onclick="return confirm('{{ __('dashboard/categories.confirm.delete') }}')"
                                     padding="px-3 py-1"
                                     color="bg-red-600 hover:bg-red-700"

@@ -2,40 +2,56 @@
 
 namespace App\Http\Controllers\Dashboard;
 
-use App\Http\Controllers\Controller;
+use App\Http\Requests\PickupPointRequest;
 use App\Models\PickupPoint;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use RuntimeException;
+use Throwable;
 
-class PickupPointController extends Controller
+class PickupPointController extends DashboardController
 {
-    public function index()
+    public function index(Request $request): View
     {
-        return view('dashboard.pickup-points.index', ['points' => PickupPoint::query()->orderBy('name')->get()]);
+        $points = PickupPoint::query()
+            ->orderBy('name')
+            ->orderBy('id')
+            ->paginate($this->getPerPage($request))
+            ->withQueryString();
+
+        return view('dashboard.pickup-points.index', [
+            'points' => $points,
+        ]);
     }
 
-    public function store(Request $request)
+    public function store(PickupPointRequest $request): RedirectResponse
     {
-        $data = $request->validate([
-            'code' => ['required', 'string', 'max:255', 'unique:pickup_points,code'],
-            'name' => ['required', 'string', 'max:255'],
-            'address' => ['required', 'string', 'max:255'],
-        ]);
-        PickupPoint::create($data);
+        try {
+            $pickupPoint = PickupPoint::create($request->validated());
 
-        return back()->with('global', 'Точка самовывоза добавлена.');
+            if (! $pickupPoint->exists) {
+                throw new RuntimeException(
+                    __('dashboard/pickup_points.errors.create')
+                );
+            }
+        } catch (Throwable $e) {
+            return $this->backWithError($e, __('dashboard/pickup_points.errors.create'));
+        }
+
+        return back()->with('global', __('dashboard/pickup_points.success.create'));
     }
 
-    public function update(Request $request, PickupPoint $pickup_point)
+    public function update(PickupPointRequest $request, PickupPoint $pickupPoint): RedirectResponse
     {
-        $data = $request->validate([
-            'code' => ['required', 'string', 'max:255', Rule::unique('pickup_points', 'code')->ignore($pickup_point->id)],
-            'name' => ['required', 'string', 'max:255'],
-            'address' => ['required', 'string', 'max:255'],
-            'is_active' => ['required', 'boolean'],
-        ]);
-        $pickup_point->update($data);
+        try {
+            if (! $pickupPoint->update($request->validated())) {
+                throw new RuntimeException(__('dashboard/pickup_points.errors.update'));
+            }
+        } catch (Throwable $e) {
+            return $this->backWithError($e, __('dashboard/pickup_points.errors.update'));
+        }
 
-        return back()->with('global', 'Точка самовывоза обновлена.');
+        return back()->with('global', __('dashboard/pickup_points.success.update'));
     }
 }

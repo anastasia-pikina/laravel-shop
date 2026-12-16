@@ -18,7 +18,7 @@ Route::name('dashboard.')->group(function () {
         ->except(['create', 'store', 'show']);
     Route::patch('reviews/{review}/confirm', [ProductReviewController::class, 'confirm'])
         ->name('reviews.confirm');
-    //Route::resource('categories', ProductCategoryController::class);
+
     Route::resource('categories', ProductCategoryController::class)
         ->except(['index', 'show']);
 
@@ -26,9 +26,12 @@ Route::name('dashboard.')->group(function () {
         ->where('path', '.*')
         ->name('categories.index');
 
+    Route::resource('pickup-points', PickupPointController::class)
+        ->only(['index', 'store', 'update']);
+
     Route::post('products/{product}/inventory/adjust', [InventoryController::class, 'adjust'])
         ->name('inventory.adjust');
-    Route::resource('pickup-points', PickupPointController::class)->only(['index', 'store', 'update']);
+
     Route::get('orders', [OrderController::class, 'index'])->name('orders.index');
     Route::get('orders/{order}', [OrderController::class, 'show'])->name('orders.show');
     Route::put('orders/{order}/status', [OrderController::class, 'status'])->name('orders.status');

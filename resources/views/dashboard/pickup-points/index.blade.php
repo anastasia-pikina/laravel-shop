@@ -1,7 +1,11 @@
 @extends('dashboard.layouts.master')
 @section('content')
     <h1 class="text-2xl font-bold">Точки самовывоза</h1>
-    @if($errors->any()) <div class="mt-4 text-red-600">{{ $errors->first() }}</div> @endif
+    @if (session('error') || $errors->any())
+        <x-dashboard.error>
+            {{ session('error') ?? $errors->first() }}
+        </x-dashboard.error>
+    @endif
     <form action="{{ route('dashboard.pickup-points.store') }}" method="POST" class="mt-6 flex flex-wrap gap-2">
         @csrf
         <input name="code" placeholder="Код" required class="rounded border-gray-300">
@@ -24,4 +28,5 @@
             </form>
         @endforeach
     </div>
+    <div class="mt-4">{{ $points->links() }}</div>
 @endsection

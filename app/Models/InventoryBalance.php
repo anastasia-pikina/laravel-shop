@@ -9,7 +9,11 @@ class InventoryBalance extends Model
 {
     protected $primaryKey = 'product_id';
     public $incrementing = false;
-    protected $guarded = [];
+    protected $fillable = [
+        'product_id',
+        'on_hand',
+        'reserved',
+    ];
 
     public function product(): BelongsTo { return $this->belongsTo(Product::class); }
 }
